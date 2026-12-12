@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Three Valleys & River Scanner</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#141d31;--line:#263550;--txt:#eaf0ff;--muted:#9aabc7;--green:#31d69a;--red:#ff7185;--blue:#76a9ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px system-ui,-apple-system,sans-serif}
+main{max-width:980px;margin:auto;padding:18px}h1{font-size:22px;margin:4px 0 6px}.sub{color:var(--muted);font-size:13px;line-height:1.5}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin:14px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.stat{flex:1;min-width:115px;background:#0e1729;border-radius:10px;padding:11px}.stat b{display:block;font-size:20px;margin-top:4px}
+button{border:0;border-radius:10px;padding:12px 16px;background:#4d82ef;color:white;font-weight:700;font-size:15px}
+button:disabled{opacity:.55}select{background:#0e1729;color:var(--txt);border:1px solid var(--line);padding:10px;border-radius:8px}
+#status{color:var(--muted);font-size:13px;margin-top:10px;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:10px 7px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+.tag{padding:4px 7px;border-radius:6px;font-weight:700;font-size:11px}.long{background:#123e35;color:#63e8b6}.short{background:#4a202c;color:#ff9bad}
+.empty{text-align:center;color:var(--muted);padding:25px 8px}.small{font-size:12px;color:var(--muted);line-height:1.6}
+a{color:var(--blue)}@media(max-width:600px){main{padding:12px}h1{font-size:19px}table{font-size:12px}th,td{padding:8px 4px}.hide{display:none}}
+</style>
+</head>
+<body><main>
+<h1>Three Valleys & River 스캐너</h1>
+<div class="sub">Three Valleys and a River 패턴 스캐너</div>
+<div class="panel"><b>기본 설정</b><div class="row" style="margin-top:10px"><div class="stat"><span class="small">거래소</span><b style="font-size:16px">Bybit</b></div><div class="stat"><span class="small">시장</span><b style="font-size:16px">USDT 무기한 전체 종목</b></div><div class="stat"><span class="small">시간봉</span><b style="font-size:16px">15분봉</b></div><div class="stat"><span class="small">검색 방식</span><b style="font-size:16px">실시간 자동 스캔</b></div></div></div>
+<div class="panel">
+ <div class="row">
+  <button id="scan">자동 스캔 시작</button>
+  <button id="stop" style="background:#39465f" disabled>자동 스캔 중지</button>
+ </div>
+ <div id="status">페이지를 열고 자동 스캔 시작을 누르면 Bybit USDT 무기한 전체 종목을 15분봉 기준으로 반복 검색합니다.</div>
+</div>
+<div class="row">
+ <div class="stat"><span class="small">검색 종목</span><b id="total">-</b></div>
+ <div class="stat"><span class="small">패턴 감지</span><b id="hits">0</b></div>
+ <div class="stat"><span class="small">마지막 갱신</span><b id="updated" style="font-size:14px">-</b></div>
+</div>
+<div class="panel">
+ <div class="row" style="justify-content:space-between"><b>감지 종목</b><span class="small">신호는 매매 후보이며 주문을 실행하지 않습니다.</span></div>
+ <div style="overflow-x:auto"><table><thead><tr><th>종목</th><th>신호</th><th>현재가</th><th>기준 진입가</th><th>손절 기준</th><th class="hide">목표가</th><th class="hide">패턴</th></tr></thead><tbody id="results"><tr><td colspan="7" class="empty">아직 검색 결과가 없습니다.</td></tr></tbody></table></div>
+</div>
+<div class="panel small">
+<b>판정 방식 및 주의사항</b><br>
+• 스윙 저점(좌우 3개 봉 기준)을 찾아 상승하는 지지 추세선을 구성하고, 그 추세선 이탈 또는 AB 구간의 62% 되돌림을 탐색합니다.<br>
+• SHORT 후보: 하이킨아시 종가가 상승 추세선 아래로 이탈한 경우. 진입 기준가는 이탈봉 고점 + 1틱으로 표시합니다(원문 설명의 주문 기준). 1차 목표 범위는 AB의 62~78% 되돌림입니다.<br>
+• LONG 후보: B에서 AB 구간의 62% 되돌림 수준(C)에 도달한 경우. 손절 기준은 C 아래 종가 마감, 목표는 C에서 AB 길이만큼 상승한 값입니다.<br>
+• 이미지에는 스윙점·추세선의 수치 허용오차나 피벗 확정 규칙이 정의되어 있지 않아, 이 스캐너는 좌우 3봉 스윙 피벗을 사용하는 기계적 근사 판정입니다. 실제 차트와 대조해 기준을 조정해야 합니다.<br>
+• 공개 API 응답 지연·호출 제한·네트워크 상태에 따라 일부 종목 조회가 실패할 수 있습니다. 투자 판단 및 주문은 직접 확인하세요.
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let stopped=false;\nlet scanning=false;\nconst AUTO_REFRESH_MS=60000;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function getJSON(url){
+ const r=await fetch(url); if(!r.ok) throw new Error("HTTP "+r.status);
+ const j=await r.json(); if(j.retCode!==0) throw new Error(j.retMsg||"Bybit API 오류"); return j.result;
+}
+function ha(raw){
+ let out=[];
+ for(let i=0;i<raw.length;i++){
+  const [t,o,h,l,c]=raw[i].map(Number);
+  const close=(o+h+l+c)/4;
+  const open=i===0?(o+c)/2:(out[i-1].o+out[i-1].c)/2;
+  out.push({t,o:open,h:Math.max(h,open,close),l:Math.min(l,open,close),c:close,rawH:h,rawL:l});
+ }
+ return out;
+}
+function pivots(c){
+ const lows=[], highs=[];
+ for(let i=3;i<c.length-3;i++){
+  let lo=true,hi=true;
+  for(let k=1;k<=3;k++){if(c[i].l>=c[i-k].l||c[i].l>=c[i+k].l)lo=false;if(c[i].h<=c[i-k].h||c[i].h<=c[i+k].h)hi=false;}
+  if(lo)lows.push({i,p:c[i].l});
+  if(hi)highs.push({i,p:c[i].h});
+ }
+ return {lows,highs};
+}
+function detect(symbol,raw){
+ if(raw.length<80)return [];
+ const c=ha(raw),{lows,highs}=pivots(c),out=[];
+ // 최근 구간에서 A와 그 뒤의 두 상승 스윙 저점을 찾아 추세선 구성
+ for(let j=lows.length-1;j>=2;j--){
+  const L2=lows[j],L1=lows[j-1],A=lows[j-2];
+  if(L1.i-A.i<3||L2.i-L1.i<3)continue;
+  if(!(L1.p>A.p && L2.p>L1.p))continue;
+  const slope=(L2.p-A.p)/(L2.i-A.i);
+  if(!(slope>0))continue;
+  // 두 번째 지지 확인 이후 형성된 B(가장 높은 스윙 고점)
+  const hs=highs.filter(x=>x.i>L2.i && x.i<c.length-4);
+  if(!hs.length)continue;
+  const B=hs.reduce((a,b)=>b.p>a.p?b:a);
+  if(B.i<=L2.i)continue;
+  const ab=B.p-A.p;if(ab<=0)continue;
+  const start=Math.max(B.i+1,c.length-5);
+  for(let i=start;i<c.length;i++){
+   const line=A.p+slope*(i-A.i);
+   const prevLine=A.p+slope*(i-1-A.i);
+   // 추세선 이탈: 직전 종가는 선 위/근처, 현재 종가는 선 아래
+   if(c[i-1].c>=prevLine && c[i].c<line){
+    const tick=Number(symbol.includes("1000")?0.000001:0.0000001);
+    const entry=c[i].h+tick;
+    const t1=B.p-ab*0.62, t2=B.p-ab*0.78;
+    out.push({symbol,side:"SHORT",price:c[c.length-1].c,entry,stop:line,target:`${fmt(t1)} ~ ${fmt(t2)}`,pattern:"상승 지지선 이탈",time:c[i].t});
+    break;
+   }
+  }
+  // B에서 AB의 62% 하락한 C 영역 도달 여부
+  const C=B.p-ab*0.62;
+  const last=c[c.length-1];
+  if(last.l<=C && last.c>=C-ab*0.04){
+   const target=C+ab;
+   out.push({symbol,side:"LONG",price:last.c,entry:C,stop:C,target:fmt(target),pattern:"AB 62% 되돌림(C)",time:last.t});
+  }
+  if(out.length)break;
+ }
+ return out.slice(-2);
+}
+function fmt(n){if(!Number.isFinite(n))return "-";return Number(n).toPrecision(7).replace(/\.?0+$/,"");}
+async function scan(){
+ stopped=false;$("scan").disabled=true;$("stop").disabled=false;$("results").innerHTML="";
+ try{
+  $("status").textContent="USDT 무기한 종목 목록을 가져오는 중...";
+  const tick=await getJSON("https://api.bybit.com/v5/market/tickers?category=linear");
+  const symbols=tick.list.filter(x=>x.symbol.endsWith("USDT")&&!x.symbol.includes("-")).map(x=>x.symbol);
+  $("total").textContent=symbols.length;
+  const found=[];let done=0,failed=0;
+  const queue=[...symbols];const workers=Array.from({length:4},async()=>{
+   while(queue.length&&!stopped){
+    const s=queue.shift();
+    try{
+     const r=await getJSON(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${s}&interval=15&limit=180`);
+     const rows=r.list.slice().reverse();
+     const hits=detect(s,rows);
+     found.push(...hits);
+    }catch(e){failed++}
+    done++;$("status").textContent=`조회 ${done}/${symbols.length} · 감지 ${found.length} · 실패 ${failed}${stopped?" · 중지됨":""}`;
+    $("hits").textContent=found.length;
+    if(done%15===0||done===symbols.length)render(found);
+    await sleep(250);
+   }
+  });
+  await Promise.all(workers);render(found);
+  $("updated").textContent=new Date().toLocaleTimeString("ko-KR");
+  $("status").textContent+=stopped?"\n사용자가 자동 스캔을 중지했습니다.":"\n스캔 완료. 60초 후 전체 종목을 다시 검색합니다.";
+ }catch(e){$("status").textContent="오류: "+e.message+"\n네트워크 또는 Bybit 공개 API 연결을 확인하세요."}
+ scanning=false;
+ if(stopped){$("scan").disabled=false;$("stop").disabled=true;return;}
+ $("scan").disabled=true;$("stop").disabled=false;
+ await sleep(AUTO_REFRESH_MS);
+ if(!stopped)scan();
+}
+function render(items){
+ const body=$("results");
+ if(!items.length){body.innerHTML='<tr><td colspan="7" class="empty">현재 조건에 해당하는 종목이 없습니다.</td></tr>';return}
+ body.innerHTML=items.map(x=>`<tr><td><b>${x.symbol}</b></td><td><span class="tag ${x.side.toLowerCase()}">${x.side}</span></td><td>${fmt(x.price)}</td><td>${fmt(x.entry)}</td><td>${fmt(x.stop)}</td><td class="hide">${x.target}</td><td class="hide">${x.pattern}</td></tr>`).join("");
+}
+$("scan").addEventListener("click",()=>{stopped=false;scan();});
+$("stop").addEventListener("click",()=>{stopped=true;$("stop").disabled=true;$("status").textContent+="\n자동 스캔 중지 요청됨...";});
+</script></body></html>
